@@ -9,9 +9,11 @@ const date = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 function validate(d) {
   if (!d || typeof d !== "object") return "Invalid data";
   const { players, sessions, topups, settings } = d;
-  if (![players, sessions, topups].every(Array.isArray) || !settings || typeof settings !== "object") return "Invalid data";
-  if (players.length > 200 || sessions.length > 3000 || topups.length > 5000) return "Too much data";
-  if (!players.every((p) => p && str(p.id, 20) && str(p.name, 60))) return "Bad player";
+  const expenses = d.expenses == null ? [] : d.expenses;
+  if (![players, sessions, topups, expenses].every(Array.isArray) || !settings || typeof settings !== "object") return "Invalid data";
+  if (players.length > 200 || sessions.length > 3000 || topups.length > 5000 || expenses.length > 2000) return "Too much data";
+  if (!players.every((p) => p && str(p.id, 20) && str(p.name, 60) && (p.regular == null || typeof p.regular === "boolean"))) return "Bad player";
+  if (!expenses.every((x) => x && str(x.id, 20) && date(x.date) && str(x.item, 80) && num(x.amt) && x.amt >= 0 && Array.isArray(x.pids) && x.pids.length <= 200 && x.pids.every((a) => str(a, 20)) && (x.note == null || str(x.note, 200)))) return "Bad expense";
   if (!sessions.every((s) => s && str(s.id, 20) && date(s.date) && str(s.venue) && num(s.rate) && num(s.hours) && num(s.courts) && Array.isArray(s.att) && s.att.length <= 200 && s.att.every((a) => str(a, 20)))) return "Bad session";
   if (!topups.every((t) => t && str(t.id, 20) && str(t.pid, 20) && date(t.date) && num(t.amt) && (t.note == null || str(t.note, 200)) && (t.to == null || str(t.to, 60)))) return "Bad payment";
   const st = settings;
