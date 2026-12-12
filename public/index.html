@@ -29,8 +29,8 @@ h1{margin:0;font-size:clamp(17px,5vw,21px);font-weight:800;letter-spacing:-.3px}
 .stat{background:var(--card);border-radius:16px;padding:12px;box-shadow:var(--sh);min-width:0}
 .stat b{display:block;font-size:clamp(15px,4.6vw,19px);font-weight:800;letter-spacing:-.3px;white-space:nowrap}
 .stat span{font-size:11.5px;color:var(--mut);font-weight:500}
-.tabs{display:flex;gap:6px;background:#e3e8f3;padding:4px;border-radius:14px;margin-bottom:14px}
-.tabs button{flex:1;min-width:0;border:0;background:none;padding:9px 4px;border-radius:11px;font-weight:600;color:var(--mut);cursor:pointer;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs{display:flex;gap:6px;background:#e3e8f3;padding:4px;border-radius:14px;margin-bottom:14px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 0 auto;border:0;background:none;padding:9px 12px;border-radius:11px;font-weight:600;color:var(--mut);cursor:pointer;font-size:13.5px;white-space:nowrap}
 .tabs button.on{background:#fff;color:var(--gd);box-shadow:var(--sh)}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .btn{border:0;border-radius:12px;padding:10px 14px;font-weight:700;cursor:pointer;background:var(--g);color:#fff;font-size:14px}
@@ -144,12 +144,14 @@ const todayISO=()=>new Date().toLocaleDateString('en-CA');
 const fd=(d,long)=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',long?{weekday:'short',day:'numeric',month:'short',year:'numeric'}:{weekday:'short',day:'numeric',month:'short'});
 const cost=s=>Math.round(s.rate*100*s.hours*s.courts);
 const share=s=>s.att.length?Math.round(cost(s)/s.att.length):0;
-function stats(p){let paid=0,spent=0,n=0;S.topups.forEach(t=>{if(t.pid===p.id)paid+=t.amt});S.sessions.forEach(s=>{if(s.att.includes(p.id)){spent+=share(s);n++}});return{paid,spent,n,bal:paid-spent}}
+const eshare=e=>e.pids.length?Math.round(e.amt/e.pids.length):0;
+const nm=id=>(S.players.find(p=>p.id===id)||{name:'?'}).name;
+function stats(p){let paid=0,court=0,exp=0,n=0;S.topups.forEach(t=>{if(t.pid===p.id)paid+=t.amt});S.sessions.forEach(s=>{if(s.att.includes(p.id)){court+=share(s);n++}});S.expenses.forEach(e=>{if(e.pids.includes(p.id))exp+=eshare(e)});return{paid,court,exp,spent:court+exp,n,bal:paid-court-exp}}
 const cls=b=>b<0?'neg':(b<S.settings.low*100?'low':'pos');
 const sortFmt=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===6?d.replace(/(\d\d)(\d\d)(\d\d)/,'$1-$2-$3'):(v||'')};
 
 function normalize(d){
-  d=d||{};d.players=d.players||[];d.sessions=d.sessions||[];d.topups=d.topups||[];
+  d=d||{};d.players=d.players||[];d.sessions=d.sessions||[];d.topups=d.topups||[];d.expenses=d.expenses||[];
   d.settings=Object.assign({venues:[{name:'Blackburn Leisure Centre',rate:12},{name:'Other court',rate:10}],advance:10,low:5,holder:'Amal'},d.settings||{});
   d.settings.bank=Object.assign({bankName:'',accNo:'',sort:'',benef:'',ref:'Badminton'},d.settings.bank||{});
   return d;
@@ -194,14 +196,14 @@ function render(){
   paint();
   if(!S){$('#app').innerHTML=`<div class="card empty"><div class="big">📡</div><p><b>Couldn’t load the fund</b></p>${loadMsg?`<p class="note">${h(loadMsg)}</p>`:''}<button class="btn" data-act="retry">Try again</button></div>`;return}
   if(view==='setup'&&!admin)view='sheet';
-  const collected=S.topups.reduce((a,t)=>a+t.amt,0),spent=S.sessions.reduce((a,s)=>a+(s.att.length?cost(s):0),0);
+  const collected=S.topups.reduce((a,t)=>a+t.amt,0),spent=S.sessions.reduce((a,s)=>a+(s.att.length?cost(s):0),0)+S.expenses.reduce((a,e)=>a+(e.pids.length?e.amt:0),0);
   const low=S.players.filter(p=>stats(p).bal<S.settings.low*100).length;
-  const tabs=[['sheet','📋 Sheet'],['bal','💷 Balances'],['pay','🏦 Pay']];if(admin)tabs.push(['setup','⚙️ Admin']);
+  const tabs=[['sheet','📋 Sheet'],['bal','💷 Balances'],['exp','🧾 Expenses'],['pay','🏦 Pay']];if(admin)tabs.push(['setup','⚙️ Admin']);
   $('#app').innerHTML=`
-  <div class="stats"><div class="stat"><b>${money(collected-spent)}</b><span>Fund in hand</span></div><div class="stat"><b>${money(spent)}</b><span>Court fees paid</span></div><div class="stat"><b>${low}</b><span>Low / owing</span></div></div>
+  <div class="stats"><div class="stat"><b>${money(collected-spent)}</b><span>Fund in hand</span></div><div class="stat"><b>${money(spent)}</b><span>Total spent</span></div><div class="stat"><b>${low}</b><span>Low / owing</span></div></div>
   <div class="tabs">${tabs.map(([k,l])=>`<button data-act="view" data-v="${k}" class="${view===k?'on':''}">${l}</button>`).join('')}</div>
-  ${view==='sheet'?sheetV():view==='bal'?balV():view==='pay'?payV():setupV()}
-  ${admin&&view!=='setup'&&view!=='pay'&&S.players.length?`<button class="btn fab" data-act="newsess">＋ Today's session</button>`:''}
+  ${view==='sheet'?sheetV():view==='bal'?balV():view==='exp'?expV():view==='pay'?payV():setupV()}
+  ${admin&&view!=='setup'&&view!=='pay'&&view!=='exp'&&S.players.length?`<button class="btn fab" data-act="newsess">＋ Today's session</button>`:''}
   <div class="foot">${admin?`🔓 Logged in as admin · <button data-act="logout">Log out</button>`:`<button data-act="adminlogin">🔒 Admin login</button>`}</div>`;
   if(view==='sheet'){const b=$('.sheetbox');if(b)b.scrollLeft=window.__sl!=null?window.__sl:b.scrollWidth}
 }
@@ -211,11 +213,11 @@ function sheetV(){
   const ss=[...S.sessions].sort((a,b)=>a.date.localeCompare(b.date)),t=todayISO();
   const head=ss.map(s=>`<th data-act="editsess" data-s="${s.id}" class="clk ${s.date===t?'today':''}">${fd(s.date)}<small>${money(cost(s))} court</small><small class="ph">${s.att.length?money(share(s))+' each':'—'}</small></th>`).join('');
   const rows=[...S.players].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const st=stats(p);
-    return `<tr><td class="name ${cls(st.bal)}" data-act="player" data-p="${p.id}">${h(p.name)}<small>${money(st.bal)}</small></td>${ss.map(s=>{const on=s.att.includes(p.id);return `<td><button class="cell ${on?'on':''} ${admin?'ed':''}" data-act="tog" data-s="${s.id}" data-p="${p.id}">${on?`✓<small>${money(share(s))}</small>`:'·'}</button></td>`}).join('')}<td class="paid">${money(st.paid)}</td></tr>`}).join('');
+    return `<tr><td class="name ${cls(st.bal)}" data-act="player" data-p="${p.id}">${h(p.name)}<small>${money(st.bal)}</small></td>${ss.map(s=>{const on=s.att.includes(p.id);return `<td><button class="cell ${on?'on':''} ${admin?'ed':''}" data-act="tog" data-s="${s.id}" data-p="${p.id}">${on?`✓<small>${money(share(s))}</small>`:'·'}</button></td>`}).join('')}<td class="paid">${st.exp?money(-st.exp):'–'}</td><td class="paid">${money(st.paid)}</td></tr>`}).join('');
   const foot=ss.map(s=>`<td>${s.att.length} 🏸</td>`).join('');
   return `<div class="bar">${admin?`<button class="btn sec sm" data-act="topup">＋ Record advance</button>`:''}<button class="btn sec sm" data-act="summary">📤 Share balances</button></div>
   ${ss.length?'':`<p class="note">No sessions yet.</p>`}
-  <div class="sheetbox" onscroll="window.__sl=this.scrollLeft"><table><thead><tr><th class="name">Player<small>/ balance</small></th>${head}<th>Paid in</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="name">Players</td>${foot}<td></td></tr></tfoot></table></div>
+  <div class="sheetbox" onscroll="window.__sl=this.scrollLeft"><table><thead><tr><th class="name">Player<small>/ balance</small></th>${head}<th>Shuttles etc.</th><th>Paid in</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="name">Players</td>${foot}<td></td><td></td></tr></tfoot></table></div>
   <p class="note">${admin?'Tap a cell to tick/untick a player. Tap a date to edit that session.':'View only. Tap a date to see who played, or a name to see their full ledger.'}</p>`;
 }
 function balV(){
@@ -235,12 +237,18 @@ function payV(){
 function setupV(){
   const st=S.settings;
   return `<div class="card"><b>Add players</b><p class="note">One name per line (or comma-separated).</p><textarea id="bulk" rows="4" placeholder="Name 1&#10;Name 2&#10;..."></textarea><div class="acts"><button class="btn" data-act="addbulk">Add players</button></div></div>
-  <h2>Players (${S.players.length})</h2><div class="card">${S.players.length?[...S.players].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<div class="pl"><input type="text" value="${h(p.name)}" data-act="rename" data-p="${p.id}"><button class="btn sm ${armed===p.id?'red':'sec'}" data-act="delp" data-p="${p.id}">${armed===p.id?'Tap again':'Remove'}</button></div>`).join(''):'<p class="note">No players yet.</p>'}<p class="note">Removing a player also deletes their ticks and payments.</p></div>
+  <h2>Players (${S.players.length})</h2><div class="card">${S.players.length?[...S.players].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<div class="pl"><input type="text" value="${h(p.name)}" data-act="rename" data-p="${p.id}"><button class="btn sm ${p.regular?'':'sec'}" data-act="togreg" data-p="${p.id}">${p.regular?'⭐ Regular':'☆ Regular'}</button><button class="btn sm ${armed===p.id?'red':'sec'}" data-act="delp" data-p="${p.id}">${armed===p.id?'Tap again':'Remove'}</button></div>`).join(''):'<p class="note">No players yet.</p>'}<p class="note">Tap ☆ Regular to mark the regulars – the Expenses form can then select them in one tap. Removing a player also deletes their ticks and payments.</p></div>
   <h2>Prices &amp; settings</h2><div class="card">
   ${st.venues.map((v,i)=>`<div class="row"><div><label class="f">Venue ${i+1}</label><input type="text" value="${h(v.name)}" data-act="setv" data-i="${i}" data-k="name"></div><div><label class="f">£ per court per hour</label><input type="number" step="0.5" min="0" value="${v.rate}" data-act="setv" data-i="${i}" data-k="rate"></div></div>`).join('')}
   <div class="row"><div><label class="f">Usual advance (£)</label><input type="number" min="0" step="1" value="${st.advance}" data-act="sets" data-k="advance"></div><div><label class="f">Warn when balance below (£)</label><input type="number" min="0" step="1" value="${st.low}" data-act="sets" data-k="low"></div></div></div>
   <h2>Start afresh</h2><div class="card danger"><p class="note" style="margin-top:0">Clears every player, session and payment. Prices, deposit holder and bank details are kept.</p><button class="btn ${armed==='reset'?'red':'sec'}" data-act="reset">${armed==='reset'?'Tap again to delete everything':'Clear all data'}</button></div>
   <p class="note">Deposit holder and bank details are edited on the Pay tab.</p>`;
+}
+
+function expV(){
+  const list=[...S.expenses].sort((a,b)=>b.date.localeCompare(a.date)),tot=S.expenses.reduce((a,e)=>a+e.amt,0);
+  return `<div class="bar">${admin?`<button class="btn" data-act="newexp">＋ Add expense</button>`:''}</div>
+  ${list.length?`<div class="card"><p class="note" style="margin:0 0 4px">Shared costs such as shuttles. Each one is split between the players who share it and deducted from their balance. Total: <b>${money(tot)}</b></p>${list.map(e=>`<div class="led" data-act="editexp" data-e="${e.id}" style="cursor:pointer"><div><b>${h(e.item)}</b><small>${fd(e.date)} · ${e.pids.length} way${e.pids.length===1?'':'s'} · ${money(eshare(e))} each</small><small>${h([...e.pids].map(nm).sort().join(', '))||'nobody selected'}</small></div><div style="font-weight:800">${money(e.amt)}</div></div>`).join('')}</div>`:`<div class="card empty"><div class="big">🏸</div><p><b>No expenses yet</b></p><p class="note">Shuttle purchases and other shared costs will show here, split between the players who share them.</p></div>`}`;
 }
 
 /* ---------- modals ---------- */
@@ -286,6 +294,31 @@ function readSess(){
 }
 function pv(){const e=$('#pv');if(!e)return;const s=readSess();e.innerHTML=`Court cost ${money(cost(s))}<small>${s.att.length?`${s.att.length} players → ${money(share(s))} each`:'Tick who played to see the split'}</small>`}
 
+function expModal(id){
+  const e=id?S.expenses.find(x=>x.id===id):null;
+  const d=e||{item:'Shuttles',amt:0,date:todayISO(),pids:S.players.filter(p=>p.regular).map(p=>p.id),note:''};
+  openM(`<h3>${e?'Edit expense':'Add expense'}</h3>
+  <label class="f">What for?</label><input type="text" id="ei" value="${h(d.item)}" maxlength="80">
+  <div class="row"><div><label class="f">Total cost (£)</label><input type="number" id="ea" step="0.01" min="0" inputmode="decimal" placeholder="0.00" value="${d.amt?(d.amt/100).toFixed(2):''}"></div><div><label class="f">Date</label><input type="date" id="ed" value="${d.date}"></div></div>
+  <div class="preview" id="epv"></div>
+  <label class="f">Split between <a href="#" data-act="expreg" style="color:var(--gd)">regulars</a> · <a href="#" data-act="expall" style="color:var(--gd)">all</a> · <a href="#" data-act="expnone" style="color:var(--gd)">none</a></label>
+  <div class="chips">${[...S.players].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<label class="chip"><input type="checkbox" value="${p.id}" ${d.pids.includes(p.id)?'checked':''}><span>${h(p.name)}${p.regular?' ⭐':''}</span></label>`).join('')}</div>
+  <label class="f">Note (optional)</label><input type="text" id="en" value="${h(d.note||'')}" placeholder="e.g. 2 tubes Yonex">
+  <div class="acts">${e?`<button class="btn red" data-act="delexp" data-e="${e.id}">Delete</button>`:''}<button class="btn sec" data-act="close">Cancel</button><button class="btn" data-act="saveexp" data-e="${e?e.id:''}">Save</button></div>`);
+  epv();
+}
+function epv(){
+  const el=$('#epv');if(!el)return;
+  const n=document.querySelectorAll('#modal .chip input:checked').length,amt=Math.round((+$('#ea').value||0)*100);
+  el.innerHTML=n&&amt?`${money(amt)} ÷ ${n} = ${money(Math.round(amt/n))} each<small>Deducted from each selected player's balance</small>`:`Enter the cost and pick who shares it<small>${n} player${n===1?'':'s'} selected</small>`;
+}
+function expView(id){
+  const e=S.expenses.find(x=>x.id===id);if(!e)return;
+  openM(`<h3>${h(e.item)}</h3><div class="preview">${money(e.amt)} · ${fd(e.date,1)}<small>${e.pids.length?`${e.pids.length} players → ${money(eshare(e))} each`:'nobody selected'}${e.note?' · '+h(e.note):''}</small></div>
+  <label class="f">Shared by</label><div class="chips">${[...e.pids].map(nm).sort().map(n=>`<label class="chip ro on"><span>${h(n)}</span></label>`).join('')}</div>
+  <div class="acts"><button class="btn sec" data-act="close">Close</button></div>`);
+}
+
 function topupModal(pids){
   pids=pids||[];
   openM(`<h3>Record advance payment</h3>
@@ -297,7 +330,7 @@ function topupModal(pids){
 }
 function playerModal(id){
   const p=S.players.find(x=>x.id===id);if(!p)return;const st=stats(p);
-  const ev=[...S.topups.filter(t=>t.pid===id).map(t=>({d:t.date,t:'top',id:t.id,amt:t.amt,l:'Advance paid',sub:[t.to?'to '+t.to:'',t.note].filter(Boolean).join(' · ')})),...S.sessions.filter(s=>s.att.includes(id)).map(s=>({d:s.date,t:'s',amt:-share(s),l:`${s.venue} · ${s.hours}h`,sub:''}))].sort((a,b)=>b.d.localeCompare(a.d));
+  const ev=[...S.topups.filter(t=>t.pid===id).map(t=>({d:t.date,t:'top',id:t.id,amt:t.amt,l:'Advance paid',sub:[t.to?'to '+t.to:'',t.note].filter(Boolean).join(' · ')})),...S.sessions.filter(s=>s.att.includes(id)).map(s=>({d:s.date,t:'s',amt:-share(s),l:`${s.venue} · ${s.hours}h`,sub:''})),...S.expenses.filter(x=>x.pids.includes(id)).map(x=>({d:x.date,t:'e',amt:-eshare(x),l:x.item,sub:'shared between '+x.pids.length}))].sort((a,b)=>b.d.localeCompare(a.d));
   openM(`<h3>${h(p.name)}</h3><div class="preview" style="${st.bal<0?'background:var(--rl);color:var(--r)':''}">Balance ${money(st.bal)}<small>Paid ${money(st.paid)} · Spent ${money(st.spent)} · ${st.n} sessions</small></div>
   ${ev.length?ev.map(e=>`<div class="led"><div>${h(e.l)}<small>${fd(e.d,1)}${e.sub?' · '+h(e.sub):''}</small></div><div style="display:flex;align-items:center;gap:8px"><span class="${e.amt>=0?'p':'mi'}">${e.amt>=0?'+':''}${money(e.amt)}</span>${e.t==='top'&&admin?`<button class="btn sm ${armed===e.id?'red':'sec'}" data-act="deltop" data-t="${e.id}" data-p="${id}">${armed===e.id?'Sure?':'✕'}</button>`:''}</div></div>`).join(''):'<p class="note">Nothing yet.</p>'}
   <div class="acts"><button class="btn sec" data-act="close">Close</button>${admin?`<button class="btn" data-act="topup" data-p="${id}">＋ Top up</button>`:''}</div>`);
@@ -316,7 +349,8 @@ function copyText(t,msg){
 
 /* ---------- events ---------- */
 document.addEventListener('submit',e=>{if(e.target.id==='lf'){e.preventDefault();doLogin()}});
-document.addEventListener('input',e=>{if(e.target.closest('#modal')&&$('#pv'))pv()});
+document.addEventListener('input',e=>{if(!e.target.closest('#modal'))return;if($('#pv'))pv();if($('#epv'))epv()});
+document.addEventListener('change',e=>{if(e.target.closest('#modal')&&$('#epv'))epv()});
 document.addEventListener('change',e=>{
   const el=e.target,a=el.dataset&&el.dataset.act;
   if(el.id==='sv'){const v=S.settings.venues.find(x=>x.name===el.value);if(v){$('#sr').value=v.rate;pv()}return}
@@ -328,7 +362,7 @@ document.addEventListener('change',e=>{
   if(a==='sethold'){S.settings.holder=el.value.trim().slice(0,60);save();return}
   if(a==='setbank'){S.settings.bank[el.dataset.k]=el.value.trim().slice(0,80);save()}
 });
-const EDIT=new Set(['tog','savesess','delsess','topup','savetop','deltop','addbulk','delp','newsess','reset']);
+const EDIT=new Set(['tog','savesess','delsess','topup','savetop','deltop','addbulk','delp','newsess','reset','newexp','saveexp','delexp','togreg']);
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');if(!el||el.tagName==='INPUT')return;
   const a=el.dataset.act,D=el.dataset;
@@ -363,8 +397,20 @@ document.addEventListener('click',e=>{
     case'addbulk':{const names=$('#bulk').value.split(/[\n,]+/).map(x=>x.trim().slice(0,60)).filter(Boolean);let n=0;
       names.forEach(nm=>{if(!S.players.some(p=>p.name.toLowerCase()===nm.toLowerCase())){S.players.push({id:uid(),name:nm});n++}});
       if(n){save();toast(`Added ${n} player${n>1?'s':''}`)}break}
-    case'delp':if(armed===D.p){S.players=S.players.filter(p=>p.id!==D.p);S.topups=S.topups.filter(t=>t.pid!==D.p);S.sessions.forEach(s=>s.att=s.att.filter(x=>x!==D.p));save()}else{armed=D.p;render()}break;
-    case'reset':if(armed==='reset'){S.players=[];S.sessions=[];S.topups=[];save();toast('All data cleared')}else{armed='reset';render()}break;
+    case'delp':if(armed===D.p){S.players=S.players.filter(p=>p.id!==D.p);S.topups=S.topups.filter(t=>t.pid!==D.p);S.sessions.forEach(s=>s.att=s.att.filter(x=>x!==D.p));S.expenses.forEach(x=>x.pids=x.pids.filter(i=>i!==D.p));save()}else{armed=D.p;render()}break;
+    case'togreg':{const p=S.players.find(x=>x.id===D.p);if(p){p.regular=!p.regular;save()}break}
+    case'newexp':expModal();break;
+    case'editexp':admin?expModal(D.e):expView(D.e);break;
+    case'expall':document.querySelectorAll('#modal .chip input').forEach(i=>i.checked=true);epv();break;
+    case'expnone':document.querySelectorAll('#modal .chip input').forEach(i=>i.checked=false);epv();break;
+    case'expreg':{const reg=new Set(S.players.filter(p=>p.regular).map(p=>p.id));if(!reg.size){toast('No regulars marked yet – tap ☆ Regular in the Admin tab');break}document.querySelectorAll('#modal .chip input').forEach(i=>i.checked=reg.has(i.value));epv();break}
+    case'saveexp':{const ids=[...document.querySelectorAll('#modal .chip input:checked')].map(i=>i.value),amt=Math.round((+$('#ea').value||0)*100);
+      if(amt<=0){toast('Enter the total cost');break}if(!ids.length){toast('Pick who shares this cost');break}
+      const rec={item:($('#ei').value.trim()||'Shuttles').slice(0,80),amt,date:$('#ed').value||todayISO(),pids:ids,note:$('#en').value.trim().slice(0,200)};
+      if(D.e){Object.assign(S.expenses.find(x=>x.id===D.e),rec)}else{S.expenses.push({id:uid(),...rec})}
+      closeM();save();toast(`Split between ${ids.length}: ${money(Math.round(amt/ids.length))} each`);break}
+    case'delexp':if(armed===D.e){S.expenses=S.expenses.filter(x=>x.id!==D.e);closeM();save()}else{armed=D.e;el.textContent='Tap again to delete'}break;
+    case'reset':if(armed==='reset'){S.players=[];S.sessions=[];S.topups=[];S.expenses=[];save();toast('All data cleared')}else{armed='reset';render()}break;
   }
 });
 
