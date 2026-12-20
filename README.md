@@ -30,3 +30,8 @@ To change the password later: edit `ADMIN_PASSWORD` in Vercel and redeploy (this
 ## Local test
 
 `vercel dev` (needs the Vercel CLI) – without Redis it uses in-memory storage.
+
+## Availability tab
+- Members pick their name and tap the hours they can play (weekdays 6–10pm, weekends 10am–5pm by default). Admin can change hours, the "players needed" number (default 4) and how many days are open (default 31) via **Slot settings**.
+- Admin can mark a slot **Booked** (shows as unavailable) and turn a ready slot into a session in one tap.
+- Optional: add an environment variable `GROUP_CODE` (any word) in Vercel and share it in WhatsApp – then only people who know it can add availability.
