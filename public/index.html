@@ -126,6 +126,30 @@ h2{font-size:15px;margin:18px 0 8px}
 .foot{margin:28px 0 0;text-align:center;font-size:12.5px;color:var(--mut)}
 .foot button{border:0;background:none;color:var(--gd);font-weight:700;font-size:13px;cursor:pointer;padding:10px 14px;border-radius:10px;text-decoration:underline}
 .danger{border:1.5px solid var(--rl)}
+/* availability */
+.who{background:var(--card);border-radius:16px;box-shadow:var(--sh);padding:12px;margin-bottom:12px}
+.who select{margin-top:2px}
+.ready{background:var(--okl);border-radius:16px;padding:12px;margin-bottom:12px;color:#0f5132}
+.ready b{display:block;margin-bottom:6px}
+.ready .rl{display:flex;justify-content:space-between;gap:8px;padding:5px 0;font-size:13.5px;font-weight:600}
+.day{background:var(--card);border-radius:16px;box-shadow:var(--sh);margin-bottom:8px;overflow:hidden}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 14px;cursor:pointer;font-weight:700}
+.dh.we{background:#f3f6fd}
+.dh small{display:block;color:var(--mut);font-weight:500;font-size:12px}
+.dh .bd{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:99px;background:#eef1f8;color:var(--mut);white-space:nowrap}
+.dh .bd.ok{background:var(--okl);color:var(--ok)}
+.slot{border-top:1px solid var(--line);padding:9px 14px}
+.slot .top{display:flex;align-items:center;gap:10px}
+.slot .t{font-weight:700;min-width:84px;font-size:14px}
+.slot .c{flex:1;font-size:13px;color:var(--mut)}
+.slot .c b{font-size:16px;color:var(--ink)}
+.slot.rd .c b{color:var(--ok)}
+.slot .nm{font-size:12px;color:var(--mut);margin-top:4px}
+.slot.bk{background:#f4f5f8}
+.slot .mine{border:0;border-radius:10px;padding:8px 12px;font-weight:700;font-size:13px;cursor:pointer;background:#fff;color:var(--gd);box-shadow:inset 0 0 0 1.5px var(--line);min-width:96px}
+.slot .mine.on{background:var(--g);color:#fff;box-shadow:none}
+.slot .mine:disabled{opacity:.45;cursor:default}
+.slot .adm{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -188,7 +212,7 @@ async function flush(){
 async function refresh(){
   if(saving||dirty||document.hidden||$('#modal').classList.contains('open'))return;
   const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
-  try{const before=rev;await load();if(rev!==before)render();else paint()}catch(_){loadErr=true;paint()}
+  try{const before=rev;await load();if(view==='av'&&!avDirty){await loadAv();render()}else if(rev!==before)render();else paint()}catch(_){loadErr=true;paint()}
 }
 
 /* ---------- render ---------- */
@@ -198,12 +222,12 @@ function render(){
   if(view==='setup'&&!admin)view='sheet';
   const collected=S.topups.reduce((a,t)=>a+t.amt,0),spent=S.sessions.reduce((a,s)=>a+(s.att.length?cost(s):0),0)+S.expenses.reduce((a,e)=>a+(e.pids.length?e.amt:0),0);
   const low=S.players.filter(p=>stats(p).bal<S.settings.low*100).length;
-  const tabs=[['sheet','📋 Sheet'],['bal','💷 Balances'],['exp','🧾 Expenses'],['pay','🏦 Pay']];if(admin)tabs.push(['setup','⚙️ Admin']);
+  const tabs=[['sheet','📋 Sheet'],['av','📅 Availability'],['bal','💷 Balances'],['exp','🧾 Expenses'],['pay','🏦 Pay']];if(admin)tabs.push(['setup','⚙️ Admin']);
   $('#app').innerHTML=`
   <div class="stats"><div class="stat"><b>${money(collected-spent)}</b><span>Fund in hand</span></div><div class="stat"><b>${money(spent)}</b><span>Total spent</span></div><div class="stat"><b>${low}</b><span>Low / owing</span></div></div>
   <div class="tabs">${tabs.map(([k,l])=>`<button data-act="view" data-v="${k}" class="${view===k?'on':''}">${l}</button>`).join('')}</div>
-  ${view==='sheet'?sheetV():view==='bal'?balV():view==='exp'?expV():view==='pay'?payV():setupV()}
-  ${admin&&view!=='setup'&&view!=='pay'&&view!=='exp'&&S.players.length?`<button class="btn fab" data-act="newsess">＋ Today's session</button>`:''}
+  ${view==='sheet'?sheetV():view==='av'?avV():view==='bal'?balV():view==='exp'?expV():view==='pay'?payV():setupV()}
+  ${admin&&view!=='setup'&&view!=='pay'&&view!=='exp'&&view!=='av'&&S.players.length?`<button class="btn fab" data-act="newsess">＋ Today's session</button>`:''}
   <div class="foot">${admin?`🔓 Logged in as admin · <button data-act="logout">Log out</button>`:`<button data-act="adminlogin">🔒 Admin login</button>`}</div>`;
   if(view==='sheet'){const b=$('.sheetbox');if(b)b.scrollLeft=window.__sl!=null?window.__sl:b.scrollWidth}
 }
@@ -270,9 +294,9 @@ async function doLogin(){
   }catch(_){err.textContent='No connection – try again';btn.disabled=false;btn.textContent='Log in'}
 }
 
-function sessModal(id){
+function sessModal(id,pre){
   const s=id?S.sessions.find(x=>x.id===id):null,V=S.settings.venues;
-  const d=s||{date:todayISO(),venue:V[0].name,rate:V[0].rate,hours:1,courts:1,att:[]};
+  const d=s||Object.assign({date:todayISO(),venue:V[0].name,rate:V[0].rate,hours:1,courts:1,att:[]},pre||{});
   openM(`<h3>${s?'Edit session':'New session'}</h3>
   <div class="row"><div><label class="f">Date</label><input type="date" id="sd" value="${d.date}"></div><div><label class="f">Venue</label><select id="sv">${V.map(v=>`<option ${v.name===d.venue?'selected':''}>${h(v.name)}</option>`).join('')}${V.some(v=>v.name===d.venue)?'':`<option selected>${h(d.venue)}</option>`}</select></div></div>
   <div class="row3"><div><label class="f">£ / court / hr</label><input type="number" id="sr" step="0.5" min="0" value="${d.rate}"></div><div><label class="f">Hours</label><input type="number" id="sh" step="0.5" min="0.5" value="${d.hours}"></div><div><label class="f">Courts</label><input type="number" id="sc" step="1" min="1" value="${d.courts}"></div></div>
@@ -347,6 +371,86 @@ function copyText(t,msg){
   try{navigator.clipboard.writeText(t).then(()=>toast(msg),fb)}catch(_){fb()}
 }
 
+
+/* ---------- availability ---------- */
+let AV=null,avErr='',avTimer=null,avDirty=false,openDays=new Set();
+const LS={get(k){try{return localStorage.getItem(k)||''}catch(_){return ''}},set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(_){}}};
+const hh=n=>{n=n%24;const a=n>=12?'pm':'am',x=n%12||12;return x+a};
+const slotName=k=>{const n=+k.split('|')[1];return hh(n)+'–'+hh(n+1)};
+function ranges(keys){
+  const by={};keys.forEach(k=>{const[d,x]=k.split('|');(by[d]=by[d]||[]).push(+x)});
+  return Object.keys(by).sort().map(d=>{const a=by[d].sort((m,n)=>m-n),out=[];let st=a[0],pv=a[0];
+    for(let i=1;i<=a.length;i++){if(a[i]===pv+1){pv=a[i];continue}out.push(hh(st)+'–'+hh(pv+1));st=a[i];pv=a[i]}
+    return fd(d)+' '+out.join(', ')});
+}
+async function loadAv(){
+  try{const r=await fetch('/api/avail',{cache:'no-store',credentials:'same-origin'});const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||('Server replied '+r.status+(r.status===404?' – api/api/avail.js missing':'')));
+    AV=j;avErr='';
+    if(j.admin!==undefined&&j.admin!==admin&&!j.admin&&admin){/* session ended */}
+  }catch(e){avErr=e.message||'Couldn’t load availability'}
+}
+function avDays(){
+  const out=[],n=AV.meta.days,now=new Date(),cur=now.getHours();
+  for(let i=0;i<n;i++){
+    const dt=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i),d=dt.toLocaleDateString('en-CA'),we=dt.getDay()===0||dt.getDay()===6;
+    const[a,b]=we?AV.meta.we:AV.meta.wk;const hrs=[];for(let x=a;x<b;x++){if(i===0&&x<=cur)continue;hrs.push(x)}
+    out.push({d,we,keys:hrs.map(x=>d+'|'+x)});
+  }
+  return out;
+}
+function avIndex(){const ix={};Object.entries(AV.av).forEach(([pid,ks])=>ks.forEach(k=>{(ix[k]=ix[k]||[]).push(pid)}));return ix}
+function avV(){
+  if(!AV)return `<div class="card empty">${avErr?`<div class="big">📡</div><p><b>Couldn’t load availability</b></p><p class="note">${h(avErr)}</p><button class="btn" data-act="avretry">Try again</button>`:'Loading…'}</div>`;
+  if(!S.players.length)return noPlayers();
+  const me=LS.get('bf_pid'),meOk=S.players.some(p=>p.id===me)?me:'',T=AV.meta.threshold,ix=avIndex(),B=AV.meta.booked||{},days=avDays();
+  const names=ids=>ids.map(nm).sort().join(', ');
+  const ready=[];days.forEach(d=>d.keys.forEach(k=>{const c=(ix[k]||[]).filter(i=>S.players.some(p=>p.id===i)).length;if(c>=T&&!B[k])ready.push([k,c,d.d])}));
+  const who=`<div class="who"><label class="f" style="margin-top:0">Who are you?</label><select data-act="avwho"><option value="">Pick your name…</option>${[...S.players].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option value="${p.id}" ${p.id===meOk?'selected':''}>${h(p.name)}</option>`).join('')}</select>
+  ${AV.needCode&&!LS.get('bf_code')?`<label class="f">Group code (ask Amal)</label><input type="text" data-act="avcode" placeholder="Enter the code from WhatsApp" autocapitalize="none" autocorrect="off">`:''}
+  <p class="note" style="margin:8px 0 0">Just pick your name (no password), open a day and tap the hours you can play. We book a court once ${T} players are in. Your choices save automatically.</p></div>`;
+  const rd=ready.length?`<div class="ready"><b>✅ Enough players – ready to book (${ready.length})</b>${ready.slice(0,10).map(([k,c,d])=>`<div class="rl"><span>${fd(d)} · ${slotName(k)}</span><span>${c} in${admin?` · <a href="#" data-act="avmk" data-k="${k}" style="color:#0f5132">→ session</a>`:''}</span></div>`).join('')}${ready.length>10?`<div class="note">+${ready.length-10} more below</div>`:''}</div>`:'';
+  const todayK=todayISO(),pl=S.players.filter(p=>(AV.av[p.id]||[]).some(k=>k.split('|')[0]>=todayK)).sort((a,b)=>a.name.localeCompare(b.name));
+  const V=S.settings.venues,v0=V[0]||{name:'Blackburn Leisure Centre',rate:12},v1=V[1]||{name:'Audley Sports',rate:10};
+  const venues=`<div class="card" style="margin-bottom:12px"><b>Where we play</b>
+  <div class="led"><div><b>${h(v0.name)}</b><small>£${v0.rate}/hr per court · Book in the BwD Leisure app: Book a Court → SH or CH Badminton → pick the slot</small></div><a class="btn sec sm" href="https://www.google.com/maps/search/?api=1&query=Blackburn+Sports+and+Leisure+Centre+Feilden+Street+Blackburn+BB2+1LN" target="_blank" rel="noopener" style="text-decoration:none">📍 Map</a></div>
+  <div class="led"><div><b>${h(v1.name)}</b><small>£${v1.rate}/hr per court · Offline booking (in person / phone)</small></div><a class="btn sec sm" href="https://www.google.com/maps/search/?api=1&query=Audley+Sports+Centre+Blackburn" target="_blank" rel="noopener" style="text-decoration:none">📍 Map</a></div></div>`;
+  const who2=`<details class="card" style="margin-bottom:12px"><summary style="font-weight:700;cursor:pointer">👥 Who has put availability (${pl.length})</summary>${pl.length?pl.map(p=>`<div class="led"><div><b>${h(p.name)}</b><small>${h(ranges((AV.av[p.id]||[]).filter(k=>k.split('|')[0]>=todayK)).join(' · '))}</small></div></div>`).join(''):'<p class="note">Nobody yet.</p>'}</details>`;
+  const bar=`<div class="bar">${admin?`<button class="btn sec sm" data-act="avset">⚙️ Slot settings</button>`:''}</div>`;
+  const list=days.map(dy=>{
+    const cnt=dy.keys.map(k=>(ix[k]||[]).length),best=Math.max(0,...cnt),nb=dy.keys.filter(k=>B[k]).length,nr=dy.keys.filter(k=>(ix[k]||[]).length>=T&&!B[k]).length,open=openDays.has(dy.d);
+    const mine=dy.keys.filter(k=>meOk&&(AV.av[meOk]||[]).includes(k)).length;
+    const bd=nr?`<span class="bd ok">${nr} ready</span>`:nb?`<span class="bd">${nb} booked</span>`:best?`<span class="bd">best ${best}/${T}</span>`:'';
+    return `<div class="day"><div class="dh ${dy.we?'we':''}" data-act="avday" data-d="${dy.d}"><div>${fd(dy.d)}<small>${mine?`You: ${mine} slot${mine>1?'s':''}`:dy.we?'Weekend':'Tap to add your hours'}</small></div><div style="display:flex;gap:6px;align-items:center">${bd}<span style="color:var(--mut)">${open?'▲':'▼'}</span></div></div>
+    ${open?(dy.keys.length?dy.keys.map(k=>{const ids=(ix[k]||[]).filter(i=>S.players.some(p=>p.id===i)),c=ids.length,bk=B[k],on=meOk&&ids.includes(meOk);
+      return `<div class="slot ${c>=T&&!bk?'rd':''} ${bk?'bk':''}"><div class="top"><div class="t">${slotName(k)}</div><div class="c">${bk?`🔒 Booked${bk.venue?' · '+h(bk.venue):''}`:`<b>${c}</b>/${T} players${c>=T?' ✅':''}`}</div><button class="mine ${on?'on':''}" data-act="avtog" data-k="${k}" ${bk?'disabled':''}>${on?'✓ I’m in':'I can play'}</button></div>${c&&!bk?`<div class="nm">${h(names(ids))}</div>`:''}${admin?`<div class="adm"><button class="btn sm ${bk?'':'sec'}" data-act="avbook" data-k="${k}">${bk?'Unmark booked':'Mark booked'}</button>${c&&!bk?`<button class="btn sm sec" data-act="avmk" data-k="${k}">→ Session</button>`:''}</div>`:''}</div>`}).join(''):'<div class="slot note">No slots set for this day.</div>'):''}</div>`}).join('');
+  return who+rd+who2+venues+bar+list;
+}
+function avSaveSoon(){avDirty=true;clearTimeout(avTimer);avTimer=setTimeout(avFlush,700)}
+async function avFlush(){
+  const pid=LS.get('bf_pid');if(!pid||!AV){avDirty=false;return}
+  try{const{r,j}=await post('/api/avail',{action:'set',pid,slots:AV.av[pid]||[],code:LS.get('bf_code')});
+    if(r.ok){avDirty=false;setSync('Availability saved ✓');if(!admin)setTimeout(()=>paint(),1500);
+      const mine=(AV.av[pid]||[]).filter(k=>k.split('|')[0]>=todayISO()),rg=ranges(mine);toast(mine.length?`${nm(pid)} is available: ${rg.slice(0,3).join(' · ')}${rg.length>3?' …':''}`:`${nm(pid)} has no availability set`)}
+    else if(j.code){LS.set('bf_code','');avDirty=false;toast('Wrong group code');await loadAv();render()}
+    else{avDirty=false;toast(j.error||'Couldn’t save')}
+  }catch(_){avTimer=setTimeout(avFlush,4000)}
+}
+async function avMeta(meta){
+  const{r,j}=await post('/api/avail',{action:'meta',meta});
+  if(r.ok){AV.meta=j.meta;return true}
+  toast(j.error||(r.status===401?'Please log in again':'Couldn’t save'));return false;
+}
+function avSetModal(){
+  const m=AV.meta,o=(sel,a,b)=>{let x='';for(let i=a;i<=b;i++)x+=`<option value="${i}" ${i===sel?'selected':''}>${hh(i)}</option>`;return x};
+  openM(`<h3>Slot settings</h3>
+  <div class="row"><div><label class="f">Players needed to book</label><input type="number" id="as_t" min="1" max="30" value="${m.threshold}"></div><div><label class="f">Days open for availability</label><input type="number" id="as_d" min="7" max="60" value="${m.days}"></div></div>
+  <label class="f">Weekday slots: first hour starts / last hour ends</label><div class="row"><select id="as_w0">${o(m.wk[0],0,23)}</select><select id="as_w1">${o(m.wk[1]%24,1,23)}</select></div>
+  <label class="f">Weekend slots: first hour starts / last hour ends</label><div class="row"><select id="as_e0">${o(m.we[0],0,23)}</select><select id="as_e1">${o(m.we[1]%24,1,23)}</select></div>
+  <p class="note">Each slot is one hour. Default weekdays 6pm–10pm, weekends 10am–5pm.</p>
+  <div class="acts"><button class="btn sec" data-act="close">Cancel</button><button class="btn" data-act="avsave">Save</button></div>`);
+}
+
 /* ---------- events ---------- */
 document.addEventListener('submit',e=>{if(e.target.id==='lf'){e.preventDefault();doLogin()}});
 document.addEventListener('input',e=>{if(!e.target.closest('#modal'))return;if($('#pv'))pv();if($('#epv'))epv()});
@@ -354,6 +458,8 @@ document.addEventListener('change',e=>{if(e.target.closest('#modal')&&$('#epv'))
 document.addEventListener('change',e=>{
   const el=e.target,a=el.dataset&&el.dataset.act;
   if(el.id==='sv'){const v=S.settings.venues.find(x=>x.name===el.value);if(v){$('#sr').value=v.rate;pv()}return}
+  if(a==='avwho'){LS.set('bf_pid',el.value);render();return}
+  if(a==='avcode'){const v=el.value.trim();if(v){LS.set('bf_code',v);render()}return}
   if(!a||!S)return;
   if(!admin){toast('Admin only');return}
   if(a==='rename'){const p=S.players.find(x=>x.id===el.dataset.p);if(p&&el.value.trim()){p.name=el.value.trim().slice(0,60);save()}return}
@@ -362,7 +468,7 @@ document.addEventListener('change',e=>{
   if(a==='sethold'){S.settings.holder=el.value.trim().slice(0,60);save();return}
   if(a==='setbank'){S.settings.bank[el.dataset.k]=el.value.trim().slice(0,80);save()}
 });
-const EDIT=new Set(['tog','savesess','delsess','topup','savetop','deltop','addbulk','delp','newsess','reset','newexp','saveexp','delexp','togreg']);
+const EDIT=new Set(['tog','savesess','delsess','topup','savetop','deltop','addbulk','delp','newsess','reset','newexp','saveexp','delexp','togreg','avbook','avbookv','avmk','avset','avsave']);
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');if(!el||el.tagName==='INPUT')return;
   const a=el.dataset.act,D=el.dataset;
@@ -371,7 +477,21 @@ document.addEventListener('click',e=>{
   if(!S)return;
   if(EDIT.has(a)&&!admin){toast('View only – admin login needed');return}
   switch(a){
-    case'view':view=D.v;window.__sl=null;render();break;
+    case'view':view=D.v;window.__sl=null;if(view==='av'&&!AV)loadAv().then(render);render();if(view==='av')loadAv().then(()=>{if(view==='av')render()});break;
+    case'avretry':avErr='';loadAv().then(render);break;
+    case'avday':if(openDays.has(D.d))openDays.delete(D.d);else openDays.add(D.d);render();break;
+    case'avtog':{const me=LS.get('bf_pid');if(!me||!S.players.some(p=>p.id===me)){toast('Pick your name at the top first');break}
+      if(AV.needCode&&!LS.get('bf_code')&&!admin){toast('Enter the group code first');break}
+      const a=AV.av[me]=AV.av[me]||[],i=a.indexOf(D.k);i>=0?a.splice(i,1):a.push(D.k);render();avSaveSoon();break}
+    case'avbook':{const B=Object.assign({},AV.meta.booked);if(B[D.k]){delete B[D.k];avMeta({booked:B}).then(()=>render())}
+      else openM(`<h3>Mark ${slotName(D.k)} as booked</h3><p class="note">Where did you book it?</p><div class="acts" style="flex-direction:column">${['SH Badminton (BwD app)','CH Badminton (BwD app)',(S.settings.venues[1]?S.settings.venues[1].name:'Audley Sports')+' (offline)'].map(v=>`<button class="btn sec" data-act="avbookv" data-k="${D.k}" data-v="${h(v)}">${h(v)}</button>`).join('')}<button class="btn sec" data-act="close">Cancel</button></div>`);break}
+    case'avbookv':{const B=Object.assign({},AV.meta.booked);B[D.k]={venue:D.v,note:''};closeM();avMeta({booked:B}).then(()=>render());break}
+    case'avmk':{const[d,hr]=D.k.split('|'),ids=Object.entries(AV.av).filter(([,ks])=>ks.includes(D.k)).map(([p])=>p).filter(p=>S.players.some(x=>x.id===p));
+      sessModal(null,{date:d,att:ids});break}
+    case'avset':avSetModal();break;
+    case'avsave':{const g=i=>+$('#'+i).value;const m={threshold:g('as_t'),days:g('as_d'),wk:[g('as_w0'),g('as_w1')],we:[g('as_e0'),g('as_e1')]};
+      if(m.wk[1]<=m.wk[0]||m.we[1]<=m.we[0]){toast('End hour must be after the start hour');break}
+      avMeta(m).then(ok=>{if(ok){closeM();render();toast('Slot settings saved')}});break}
     case'close':closeM();break;
     case'adminlogin':loginModal();break;
     case'logout':post('/api/logout').finally(()=>{admin=false;closeM();render();toast('Logged out')});break;
